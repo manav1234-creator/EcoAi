@@ -1,7 +1,6 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, Router } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { db } from './server/db.js';
 import {
   calculateCategoryBreakdown,
@@ -21,27 +20,39 @@ import { FootprintAssessment, FootprintInput, SustainabilityGoal, User } from '.
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-async function startServer() {
-  const app = express();
-  const PORT = 3000;
+const app = express();
+const PORT = 3000;
 
-  app.use(express.json());
+app.use(express.json());
 
-  // Helper to extract user
-  const getAuthUser = (req: Request): User => {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const userId = authHeader.replace('Bearer ', '').trim();
-      const user = db.getUser(userId);
-      if (user) return user;
-    }
-    // Default to demo user 1 if not provided or valid
-    return db.getUser('demo-user-1')!;
-  };
+// CORS & Preflight middleware
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(200);
+  }
+  next();
+});
 
-  // -------------------------------------------------------------
-  // API Routes
-  // -------------------------------------------------------------
+// Helper to extract user
+const getAuthUser = (req: Request): User => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const userId = authHeader.replace('Bearer ', '').trim();
+    const user = db.getUser(userId);
+    if (user) return user;
+  }
+  // Default to demo user 1 if not provided or valid
+  return db.getUser('demo-user-1')!;
+};
+
+const apiRouter = Router();
+
+// -------------------------------------------------------------
+// API Routes
+// -------------------------------------------------------------
 
   // Health check
   app.get('/api/health', (req: Request, res: Response) => {
@@ -468,10 +479,12 @@ async function startServer() {
     });
   });
 
-  // -------------------------------------------------------------
-  // Vite Middleware (Dev) / Static Serving (Production)
-  // -------------------------------------------------------------
+// -------------------------------------------------------------
+// Vite Middleware (Dev) / Static Serving (Production)
+// -------------------------------------------------------------
+async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -490,6 +503,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+  });
+}
+
+export { app };
+export default app;
